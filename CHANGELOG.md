@@ -1,3 +1,10 @@
+### 0.12.0
+
+- feat(keymap): print the keyboard layouts, variants and options in use
+- feat(notifications): add claim to hand org.freedesktop.Notifications from standalone daemons to the shell
+- fix(brightness): report ddc only once a display answers, and try every display found
+- chore: Nix package installs the v0.11.1 release binary
+
 ### 0.11.1
 
 - fix(lyrics): prefer studio recordings over live and remixed takes, and match titles tagged with a year before Remaster
