@@ -7,6 +7,7 @@ mod compositor;
 mod dbus;
 mod history;
 mod idle;
+mod keymap;
 mod launcher;
 mod leases;
 mod locks;

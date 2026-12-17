@@ -28,7 +28,7 @@ use crate::dbus::{
     LOCKS_INTERFACE, LOCKS_PATH, NETWORK_INTERFACE, NETWORK_PATH, SCREENTIME_INTERFACE, SCREENTIME_PATH,
     SCREENTIME_VARS, SYSINFO_INTERFACE, SYSINFO_PATH,
 };
-use crate::{claim, launcher, lyrics, monitors, notify, presets, screentime, system, wallpaper};
+use crate::{claim, keymap, launcher, lyrics, monitors, notify, presets, screentime, system, wallpaper};
 
 pub const USAGE: &str = "\
 Usage: serpantinum-core [COMMAND]
@@ -121,6 +121,10 @@ Commands:
                                 have it: stop mako, dunst and other standalone notification daemons
                                 that own it, and leave any other owner alone. Returns once PID owns
                                 the name. Needs no daemon
+  keymap                        Print the keyboard layouts, variants and options in use: those of the
+                                Wayland compositor in WAYLAND_DISPLAY, else the system's. unmatched
+                                lists what the keymap holds that no option is known for. Needs no
+                                daemon
 
 Every command except notify and clipboard text, export and decode prints JSON, one object or array
 per line.
@@ -292,6 +296,11 @@ fn command(args: &[String]) -> Result<()> {
                 &Json::Array(monitors::list(&Session::from_env()).iter().map(monitors::Monitor::json).collect())
                     .to_string(),
             );
+            Ok(())
+        }
+        ["keymap"] => {
+            let keymap = keymap::current().ok_or_else(|| failed("cannot tell the keyboard layout"))?;
+            print(&keymap.json().to_string());
             Ok(())
         }
         ["notifications", "claim", pid] => {

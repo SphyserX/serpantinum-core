@@ -41,6 +41,7 @@ serpantinum-core clipboard delete 42
 serpantinum-core clipboard wipe
 serpantinum-core notify --app Shot --action default=Open "Saved" "In ~/Pictures"
 serpantinum-core notifications claim 4242     # stop mako, dunst and the like so process 4242 can serve notifications
+serpantinum-core keymap                       # keyboard layouts, variants and options in use, as XKB codes
 serpantinum-core lyrics find --title "Numb" --artist "Linkin Park" --length 187
 serpantinum-core lyrics file ~/Music/song.lrc
 serpantinum-core quit
