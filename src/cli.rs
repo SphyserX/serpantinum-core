@@ -28,7 +28,7 @@ use crate::dbus::{
     LOCKS_INTERFACE, LOCKS_PATH, NETWORK_INTERFACE, NETWORK_PATH, SCREENTIME_INTERFACE, SCREENTIME_PATH,
     SCREENTIME_VARS, SYSINFO_INTERFACE, SYSINFO_PATH,
 };
-use crate::{launcher, lyrics, monitors, notify, presets, screentime, system, wallpaper};
+use crate::{claim, launcher, lyrics, monitors, notify, presets, screentime, system, wallpaper};
 
 pub const USAGE: &str = "\
 Usage: serpantinum-core [COMMAND]
@@ -117,6 +117,10 @@ Commands:
                                 of the one clicked, or nothing when the notification closes;
                                 --no-wait returns at once and leaves the click to the server. Text
                                 after -- is never read as an option. Needs no daemon
+  notifications claim PID       Let the process PID, which waits for org.freedesktop.Notifications,
+                                have it: stop mako, dunst and other standalone notification daemons
+                                that own it, and leave any other owner alone. Returns once PID owns
+                                the name. Needs no daemon
 
 Every command except notify and clipboard text, export and decode prints JSON, one object or array
 per line.
@@ -289,6 +293,12 @@ fn command(args: &[String]) -> Result<()> {
                     .to_string(),
             );
             Ok(())
+        }
+        ["notifications", "claim", pid] => {
+            let pid = pid.parse().map_err(|_| usage(format!("not a process id: {pid}")))?;
+            // SAFETY: prctl with PR_SET_PDEATHSIG only sets a flag of this process
+            unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) };
+            claim::claim(&connect()?, pid).map_err(failed)
         }
         ["system", "can-hibernate"] => {
             print(if system::can_hibernate() { "yes" } else { "no" });

@@ -1,5 +1,6 @@
 mod bluetooth;
 mod brightness;
+mod claim;
 mod cli;
 mod clipboard;
 mod compositor;
