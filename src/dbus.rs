@@ -437,8 +437,8 @@ impl BrightnessFeed {
     pub fn run(&self, bus: &zbus::blocking::Connection) {
         loop {
             self.leases.wait_interval();
-            let backend = brightness::backend();
             let percent = brightness::get(&self.ddc).unwrap_or(-1);
+            let backend = brightness::backend(&self.ddc);
             *self.state.lock().unwrap() = BrightnessState { backend, percent, ready: true };
             let watch = (backend == Backend::Backlight).then(|| brightness_watch(brightness::BACKLIGHT)).flatten();
             loop {
@@ -464,17 +464,23 @@ impl BrightnessFeed {
         }
     }
 
+    /// Notes the brightness just found, and whether a display answers, which may have changed
+    fn found(&self, percent: Option<i32>) -> i32 {
+        let (backend, percent) = (brightness::backend(&self.ddc), percent.unwrap_or(-1));
+        self.update(|s| (s.backend, s.percent) = (backend, percent));
+        percent
+    }
+
+    fn get(&self) -> i32 {
+        self.found(brightness::get(&self.ddc))
+    }
+
     fn change(&self, change: Change) -> fdo::Result<i32> {
         match brightness::change(&self.ddc, change) {
-            Ok(percent) => {
-                let percent = percent.unwrap_or(-1);
-                self.update(|s| s.percent = percent);
-                Ok(percent)
-            }
+            Ok(percent) => Ok(self.found(percent)),
             Err(error) => {
-                if brightness::backend() == Backend::Ddc {
-                    let percent = self.ddc.get().unwrap_or(-1);
-                    self.update(|s| s.percent = percent);
+                if brightness::backend(&self.ddc) == Backend::Ddc {
+                    self.get();
                 }
                 Err(fdo::Error::Failed(error))
             }
@@ -1159,7 +1165,7 @@ impl BrightnessControl {
     /// The brightness now, read afresh, in percent; -1 when there is nothing to read
     async fn get(&self) -> i32 {
         let feed = self.0.clone();
-        blocking::unblock(move || brightness::get(&feed.ddc).unwrap_or(-1)).await
+        blocking::unblock(move || feed.get()).await
     }
 
     /// Sets the brightness in percent and returns what it became
@@ -1175,9 +1181,10 @@ impl BrightnessControl {
         blocking::unblock(move || feed.change(Change::Step(up))).await
     }
 
+    /// backlight, ddc once a display has answered, else none
     #[zbus(property)]
     fn backend(&self) -> String {
-        brightness::backend().name().to_owned()
+        brightness::backend(&self.0.ddc).name().to_owned()
     }
 
     /// The brightness last read or set, in percent; -1 when unknown

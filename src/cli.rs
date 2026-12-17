@@ -63,7 +63,7 @@ Commands:
   brightness [get]              Print the brightness in percent, or -1 when there is nothing to read
   brightness set PERCENT        Set the brightness
   brightness raise|lower        Raise or lower the brightness by 5 percent
-  brightness backend            Print backlight, ddc or none
+  brightness backend            Print backlight, ddc when a display answers over DDC/CI, or none
   bluetooth agent               Register a BlueZ pairing agent while running
   screentime track              Count the focused app's screen time while running
   screentime stats [DATE]       Print the screen time statistics of DATE (YYYY-MM-DD, default today);
@@ -783,7 +783,13 @@ fn brightness(args: &[&str]) -> Result<()> {
         ["raise"] => proxy.call("Step", &(true,))?,
         ["lower"] => proxy.call("Step", &(false,))?,
         ["backend"] => {
-            print(&proxy.get_property::<String>("Backend")?);
+            let mut backend: String = proxy.get_property("Backend")?;
+            if backend == "none" {
+                // Whether a display answers DDC/CI is known only after asking it
+                proxy.call::<_, _, i32>("Get", &())?;
+                backend = proxy.get_property("Backend")?;
+            }
+            print(&backend);
             return Ok(());
         }
         _ => return Err(usage("brightness takes get, set PERCENT, raise, lower or backend")),
