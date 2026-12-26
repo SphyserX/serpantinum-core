@@ -1,3 +1,8 @@
+### 0.13.1
+
+- fix(plugins): clean up after killed installs and let installs of the same plugin wait for each other
+- chore: Nix package installs the v0.13.0 release binary
+
 ### 0.13.0
 
 - fix(plugins): say why a revoked plugin cannot be installed or updated, and explain refused hosts
