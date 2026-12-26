@@ -1502,12 +1502,46 @@ fn old_staged_trees_are_deleted_at_the_start_of_inspect_and_install() {
         dir
     };
     let (old, fresh, other) = (make(&"a".repeat(40), true), make(&"b".repeat(40), false), make("not-a-commit", true));
+    let (killed, running) = (make(".tmp-1", true), make(".tmp-2", false));
     env.ok(&["inspect", &repo.url()]);
     assert!(!old.exists() && fresh.exists() && other.exists());
+    assert!(!killed.exists() && running.exists());
 
     let pinned = make(&"c".repeat(40), true);
     let staged = staging.join(&commit);
     fs::File::open(&staged).unwrap().set_modified(old_time).unwrap();
     env.ok(&["install", &format!("{}@{commit}", repo.url())]);
     assert!(!pinned.exists() && !staged.exists() && fresh.exists());
+}
+
+#[test]
+fn what_a_killed_change_left_among_the_plugins_is_cleared_or_put_back() {
+    let env = Env::new();
+    let repo = env.repo("sample");
+    repo.version("1.0.0");
+    let plugins = env.plugin_dir();
+    for name in [".tmp-some.thing-1", ".old-some.thing-1", ".old-lost.one-1", "some.thing"] {
+        fs::create_dir_all(plugins.join(name)).unwrap();
+    }
+    env.ok(&["install", &repo.url()]);
+    let mut left: Vec<_> =
+        fs::read_dir(&plugins).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    left.sort();
+    let mut expected = vec!["lost.one", ID, "some.thing"];
+    expected.sort();
+    assert_eq!(left, expected);
+}
+
+#[test]
+fn installs_of_one_plugin_at_the_same_time_all_succeed() {
+    let env = Env::new();
+    let repo = env.repo("sample");
+    repo.version("1.0.0");
+    let url = repo.url();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| env.ok(&["install", &url]));
+        }
+    });
+    assert_eq!(read_manifest(&env.plugin_dir().join(ID))["version"], "1.0.0");
 }

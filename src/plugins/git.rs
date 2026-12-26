@@ -106,12 +106,13 @@ pub fn remote_commit(source: &Source) -> Result<String, String> {
         .ok_or_else(|| format!("the remote has no {reference}"))
 }
 
-/// Deletes the staged commit folders older than a day, except `keep`
+/// Deletes the staged commit folders and the unfinished downloads older than a day, except `keep`
 pub fn prune(staging: &Path, keep: Option<&str>) {
     let Ok(entries) = fs::read_dir(staging) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let Some(name) = name.to_str().filter(|n| super::source::is_commit(n) && Some(*n) != keep) else { continue };
+        let staged = |n: &&str| n.starts_with(".tmp-") || super::source::is_commit(n) && Some(*n) != keep;
+        let Some(name) = name.to_str().filter(staged) else { continue };
         let old = entry
             .metadata()
             .and_then(|m| m.modified())

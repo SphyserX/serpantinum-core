@@ -140,6 +140,7 @@ struct Candidate {
     approved: bool,
     listing: Option<Listing>,
     revoked: Option<String>,
+    turn: Guard,
 }
 
 /// Fetches `commit`, or else the commit the target stands for. Approval comes from what was fetched
@@ -148,6 +149,7 @@ fn candidate(cx: &Context, text: &str, commit: Option<&str>) -> Result<Candidate
     if valid_id(text) && commit.is_some_and(|c| listed.as_ref().is_some_and(|l| l.commit != c)) {
         return Err(format!("{text} has a newer checked version, try again"));
     }
+    let turn = cx.staging_turn(&source)?;
     let pinned = commit.or(listed.as_ref().map(|l| l.commit.as_str()));
     let fetched = fetch(cx, &source, pinned)?;
     let mut validation = manifest::validate(&fetched.dir, cx.version.as_ref());
@@ -168,7 +170,7 @@ fn candidate(cx: &Context, text: &str, commit: Option<&str>) -> Result<Candidate
         .or_else(|| registry.by_repo(&source.url).next())
         .cloned();
     let revoked = id.and_then(|id| revocation(&registry.revoked(cx), &id, Some(&fetched.commit)));
-    Ok(Candidate { source, fetched, validation, approved, listing, revoked })
+    Ok(Candidate { source, fetched, validation, approved, listing, revoked, turn })
 }
 
 /// Fetches the source, at exactly `commit` when there is one
@@ -209,7 +211,7 @@ fn revoked_json(reason: Option<String>) -> Json {
 }
 
 fn inspect(cx: &Context, text: &str) -> Result<Reply, String> {
-    let Candidate { source, fetched, validation, approved, listing, revoked } = candidate(cx, text, None)?;
+    let Candidate { source, fetched, validation, approved, listing, revoked, turn: _turn } = candidate(cx, text, None)?;
     let lock = Lock::load(&cx.lock)?;
     let installed =
         validation.id().and_then(|id| lock.get(id)).map(|e| json!({"commit": e.commit, "version": e.version}));
@@ -230,10 +232,11 @@ fn inspect(cx: &Context, text: &str) -> Result<Reply, String> {
 }
 
 fn install(cx: &Context, text: &str, commit: Option<&str>, force: bool) -> Result<Reply, String> {
-    let Candidate { source, fetched, validation, approved, revoked, .. } = candidate(cx, text, commit)?;
+    let Candidate { source, fetched, validation, approved, revoked, turn: _turn, .. } = candidate(cx, text, commit)?;
     let (id, version) = valid_manifest(&validation)?;
     refuse_revoked(&id, revoked)?;
     let _guard = Guard::acquire(&cx.lock)?;
+    cx.clear_leftovers()?;
     let mut lock = Lock::load(&cx.lock)?;
     let url = normalized(&source.url);
     let same_repo = |e: &Entry| e.source != "link" && e.url.as_deref().is_some_and(|u| normalized(u) == url);
@@ -396,6 +399,7 @@ fn update(cx: &Context, ids: &[String], commit: Option<&str>, approved: bool) ->
 }
 
 fn update_one(cx: &Context, id: &str, old: &Entry, plan: Plan) -> Result<Json, String> {
+    let _turn = cx.staging_turn(&plan.source)?;
     let fetched = fetch(cx, &plan.source, Some(&plan.commit))?;
     let mut validation = manifest::validate(&fetched.dir, cx.version.as_ref());
     validation.reserve(plan.source.repo.as_deref());
@@ -408,6 +412,7 @@ fn update_one(cx: &Context, id: &str, old: &Entry, plan: Plan) -> Result<Json, S
         check_listing(listing, &validation)?;
     }
     let _guard = Guard::acquire(&cx.lock)?;
+    cx.clear_leftovers()?;
     let mut lock = Lock::load(&cx.lock)?;
     let mut entry = lock.get(id).cloned().ok_or("it is no longer installed")?;
     if entry.url != old.url {
@@ -429,6 +434,7 @@ fn remove(cx: &Context, id: &str, purge: bool, links_only: bool) -> Result<Reply
         return Err(format!("{id} is not a plugin id"));
     }
     let _guard = Guard::acquire(&cx.lock)?;
+    cx.clear_leftovers()?;
     let mut lock = Lock::load(&cx.lock)?;
     cx.check_not_nix(id)?;
     let entry = lock.get(id).ok_or_else(|| format!("{id} is not installed"))?;
@@ -458,6 +464,7 @@ fn link(cx: &Context, dir: &Path, force: bool) -> Result<Reply, String> {
     validation.warn_preview(&target);
     let (id, version) = valid_manifest(&validation)?;
     let _guard = Guard::acquire(&cx.lock)?;
+    cx.clear_leftovers()?;
     let mut lock = Lock::load(&cx.lock)?;
     cx.check_free(&lock, &id, force, |e| e.source == "link")?;
     fs::create_dir_all(&cx.plugins_dir).map_err(|e| format!("cannot create {}: {e}", cx.plugins_dir.display()))?;
@@ -508,6 +515,33 @@ impl Context {
             "manifest": validation.manifest,
             "problems": validation.errors.iter().map(manifest::Issue::to_json).collect::<Vec<_>>(),
         })
+    }
+
+    /// Waits until no other process works on the staged trees of this repository
+    fn staging_turn(&self, source: &Source) -> Result<Guard, String> {
+        let name: String =
+            normalized(&source.url).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+        Guard::acquire(&self.staging.join(&name[name.len().saturating_sub(200)..]))
+    }
+
+    /// Clears what a killed change left in the plugins directory, and puts back a plugin that was
+    /// moved aside without its replacement getting in. Only for the holder of the lock
+    fn clear_leftovers(&self) -> Result<(), String> {
+        let Ok(entries) = fs::read_dir(&self.plugins_dir) else { return Ok(()) };
+        for entry in entries.flatten() {
+            let (path, name) = (entry.path(), entry.file_name());
+            let Some(name) = name.to_str() else { continue };
+            let aside = name.strip_prefix(".old-").and_then(|rest| rest.rsplit_once('-'));
+            match aside.map(|(id, _)| self.plugins_dir.join(id)) {
+                Some(dest) if fs::symlink_metadata(&dest).is_err() => {
+                    fs::rename(&path, &dest).map_err(|e| format!("cannot put back {}: {e}", dest.display()))?;
+                }
+                Some(_) => remove_any(&path)?,
+                None if name.starts_with(".tmp-") => remove_any(&path)?,
+                None => {}
+            }
+        }
+        Ok(())
     }
 
     fn check_not_nix(&self, id: &str) -> Result<(), String> {
