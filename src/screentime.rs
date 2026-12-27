@@ -619,6 +619,24 @@ pub struct Notified {
     pub apps: BTreeSet<String>,
 }
 
+/// Whether to warn about a limit now. Usage under the limit arms the warning again, so a limit
+/// raised after it was reached warns once more.
+pub fn limit_due(used: f64, limit: f64, notified: bool) -> LimitChange {
+    match (used >= limit, notified) {
+        _ if limit <= 0.0 => LimitChange::Keep,
+        (true, false) => LimitChange::Warn,
+        (false, true) => LimitChange::Rearm,
+        _ => LimitChange::Keep,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LimitChange {
+    Keep,
+    Warn,
+    Rearm,
+}
+
 impl Notified {
     pub fn load(path: &Path, today: Date) -> Notified {
         let data: Json =
@@ -793,6 +811,17 @@ mod tests {
         notified.save(&path, today);
         assert_eq!(Notified::load(&path, today), notified);
         assert_eq!(Notified::load(&path, today.add(1)), Notified::default());
+    }
+
+    #[test]
+    fn a_raised_limit_warns_again() {
+        assert_eq!(limit_due(3600.0, 3600.0, false), LimitChange::Warn);
+        assert_eq!(limit_due(3700.0, 3600.0, true), LimitChange::Keep);
+        assert_eq!(limit_due(3700.0, 7200.0, true), LimitChange::Rearm);
+        assert_eq!(limit_due(3700.0, 7200.0, false), LimitChange::Keep);
+        assert_eq!(limit_due(7200.0, 7200.0, false), LimitChange::Warn);
+        assert_eq!(limit_due(7200.0, 0.0, false), LimitChange::Keep);
+        assert_eq!(limit_due(7200.0, 0.0, true), LimitChange::Keep);
     }
 
     #[test]

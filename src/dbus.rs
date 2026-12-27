@@ -21,7 +21,7 @@ use crate::idle::{self, Event, Inhibition, SleepLock};
 use crate::leases::Leases;
 use crate::locks::{self, Locks};
 use crate::network;
-use crate::screentime::{self, Notified, Tracker};
+use crate::screentime::{self, LimitChange, Notified, Tracker};
 use crate::sysinfo::{Sampler, Usage};
 
 pub const BUS_NAME: &str = "org.serpantinum.Core";
@@ -979,33 +979,48 @@ impl ScreenTimeFeed {
             };
             let heading = text("guide.wellbeing.notify.title", "Digital wellbeing", &[]);
             let total = cached["total"].as_i64().unwrap_or(0);
-            if overall_limit > 0.0 && total as f64 >= overall_limit && !notified.overall {
-                let body = text("guide.wellbeing.notify.overall_reached", "Your overall daily limit is reached", &[]);
-                screentime::notify(&heading, &body);
-                notified.overall = true;
-                notified.save(&notified_path, today);
+            match screentime::limit_due(total as f64, overall_limit, notified.overall) {
+                LimitChange::Keep => {}
+                LimitChange::Rearm => {
+                    notified.overall = false;
+                    notified.save(&notified_path, today);
+                }
+                LimitChange::Warn => {
+                    let body =
+                        text("guide.wellbeing.notify.overall_reached", "Your overall daily limit is reached", &[]);
+                    screentime::notify(&heading, &body);
+                    notified.overall = true;
+                    notified.save(&notified_path, today);
+                }
             }
             let app = cached["apps"].as_array().into_iter().flatten().find(|a| a["class"] == class.as_str());
             let app_seconds = app.and_then(|a| a["seconds"].as_i64()).unwrap_or(0);
             let app_name = app.and_then(|a| a["name"].as_str()).filter(|n| !n.is_empty()).unwrap_or(&title).to_owned();
             let key = class.to_lowercase();
             let limit = app_limits.get(&key).copied().unwrap_or(0.0);
-            if limit > 0.0 && app_seconds as f64 >= limit && !notified.apps.contains(&key) {
-                let body = text(
-                    "guide.wellbeing.notify.app_reached",
-                    "Your daily limit for {app} is reached",
-                    &[("app", app_name.as_str())],
-                );
-                screentime::notify(&heading, &body);
-                screentime::emit_limit_event(
-                    &paths.run.join("limit_event.json"),
-                    &class,
-                    &app_name,
-                    app_seconds,
-                    limit as i64,
-                );
-                notified.apps.insert(key);
-                notified.save(&notified_path, today);
+            match screentime::limit_due(app_seconds as f64, limit, notified.apps.contains(&key)) {
+                LimitChange::Keep => {}
+                LimitChange::Rearm => {
+                    notified.apps.remove(&key);
+                    notified.save(&notified_path, today);
+                }
+                LimitChange::Warn => {
+                    let body = text(
+                        "guide.wellbeing.notify.app_reached",
+                        "Your daily limit for {app} is reached",
+                        &[("app", app_name.as_str())],
+                    );
+                    screentime::notify(&heading, &body);
+                    screentime::emit_limit_event(
+                        &paths.run.join("limit_event.json"),
+                        &class,
+                        &app_name,
+                        app_seconds,
+                        limit as i64,
+                    );
+                    notified.apps.insert(key);
+                    notified.save(&notified_path, today);
+                }
             }
         }
         tracker.flush();
