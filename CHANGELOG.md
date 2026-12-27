@@ -1,3 +1,8 @@
+### 0.13.2
+
+- fix(screentime): warn again when a limit is raised after it was reached
+- chore: Nix package installs the v0.13.1 release binary
+
 ### 0.13.1
 
 - fix(plugins): clean up after killed installs and let installs of the same plugin wait for each other
