@@ -1,3 +1,8 @@
+### 0.13.3
+
+- feat(plugins): check settings tabs in the manifest
+- chore: Nix package installs the v0.13.2 release binary
+
 ### 0.13.2
 
 - fix(screentime): warn again when a limit is raised after it was reached
