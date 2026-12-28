@@ -31,7 +31,8 @@ const KNOWN_KEYS: &[&str] = &[
     "permissions",
     "contributes",
 ];
-const CONTRIBUTIONS: &[&str] = &["barModules", "widgets", "windows", "popups", "launcher", "quickActions", "menuItems"];
+const CONTRIBUTIONS: &[&str] =
+    &["barModules", "widgets", "windows", "popups", "launcher", "quickActions", "settingsTabs", "menuItems"];
 const RESERVED_PREFIX: &str = "serpantinum.";
 const RESERVED_OWNER: &str = "ilyamiro";
 /// Names a widget setting cannot use: the shell keeps them for itself, or a face already has them as

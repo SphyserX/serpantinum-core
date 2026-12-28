@@ -1170,6 +1170,7 @@ fn what_the_shell_would_skip_is_an_error() {
         ("contributes.popups[0].file", Box::new(|m| m["contributes"]["popups"] = json!([{"id": "a"}]))),
         ("contributes.launcher[0].file", Box::new(|m| m["contributes"]["launcher"] = json!([{"id": "a"}]))),
         ("contributes.quickActions[0].file", Box::new(|m| m["contributes"]["quickActions"] = json!([{"id": "a"}]))),
+        ("contributes.settingsTabs[0].file", Box::new(|m| m["contributes"]["settingsTabs"] = json!([{"id": "a"}]))),
     ];
     let menu = |action: Value| -> Edit {
         Box::new(move |m| m["contributes"]["menuItems"] = json!([{"id": "a", "action": action}]))
