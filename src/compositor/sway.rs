@@ -116,6 +116,12 @@ pub fn active_workspaces(list: &[Json]) -> (i64, Map<String, Json>) {
     (active, by_output)
 }
 
+/// The output of the focused workspace, which an empty one has too
+fn focused_output(list: &[Json]) -> String {
+    let focused = list.iter().find(|ws| ws.get("focused") == Some(&Json::Bool(true)));
+    focused.and_then(|ws| ws.get("output")).and_then(Json::as_str).unwrap_or_default().to_owned()
+}
+
 fn app_id(node: &Json) -> &str {
     node.get("app_id")
         .and_then(Json::as_str)
@@ -219,6 +225,7 @@ pub struct Sway {
     pending: Vec<u8>,
     active: i64,
     by_output: Map<String, Json>,
+    focused: String,
     windows: Vec<Json>,
     occupied: Vec<i64>,
     keyboard: Json,
@@ -240,6 +247,7 @@ impl Sway {
             pending: Vec::new(),
             active: 0,
             by_output: Map::new(),
+            focused: String::new(),
             windows: Vec::new(),
             occupied: Vec::new(),
             keyboard: Json::Null,
@@ -251,7 +259,9 @@ impl Sway {
     fn fetch(&mut self, wanted: Wanted) -> io::Result<()> {
         let list = |reply: Json| reply.as_array().cloned().unwrap_or_default();
         if wanted.workspaces {
-            (self.active, self.by_output) = active_workspaces(&list(request(&mut self.requests, GET_WORKSPACES, b"")?));
+            let workspaces = list(request(&mut self.requests, GET_WORKSPACES, b"")?);
+            (self.active, self.by_output) = active_workspaces(&workspaces);
+            self.focused = focused_output(&workspaces);
         }
         if wanted.tree {
             (self.windows, self.occupied) = collect_tree(&request(&mut self.requests, GET_TREE, b"")?);
@@ -297,6 +307,7 @@ impl Adapter for Sway {
                 "activeIndex": self.active,
                 "activeIndicesByOutput": self.by_output,
                 "occupiedMap": index_map(self.occupied.iter().copied()),
+                "focusedOutput": self.focused,
             }),
             windows: Json::Array(self.windows.clone()),
             keyboard: self.keyboard.clone(),
@@ -333,6 +344,8 @@ mod tests {
         let (active, by_output) = active_workspaces(&list);
         assert_eq!(active, 1);
         assert_eq!(Json::Object(by_output), json!({"DP-1": 0, "HDMI-A-1": 1}));
+        assert_eq!(focused_output(&list), "HDMI-A-1");
+        assert_eq!(focused_output(&list[..1]), "");
     }
 
     #[test]
