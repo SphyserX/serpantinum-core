@@ -1,3 +1,11 @@
+### 0.13.4
+
+- test(locks): wait for the keyboard pipe to close, which a program started by another test can delay
+- fix(plugins): warn about every plugin member that needs shell 2.8.3
+- fix(compositor): report which output has the focus on Sway
+- feat(plugins): check additions, settings cards and programs, and warn about missing translations
+- chore: Nix package installs the v0.13.3 release binary
+
 ### 0.13.3
 
 - feat(plugins): check settings tabs in the manifest
