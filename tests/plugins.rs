@@ -200,6 +200,21 @@ fn error_fields(report: &Value) -> Vec<String> {
 
 type Edit = Box<dyn Fn(&mut Value)>;
 
+fn contribute(kind: &'static str, value: Value) -> Edit {
+    Box::new(move |m| m["contributes"][kind] = value.clone())
+}
+
+fn addition(value: Value) -> Edit {
+    contribute("additions", json!([value]))
+}
+
+fn warnings(env: &Env, dir: &Path) -> Vec<(String, String)> {
+    let (report, code) = env.validate(dir, &[]);
+    assert_eq!(code, 0, "{:?}", report["errors"]);
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    report["warnings"].as_array().unwrap().iter().map(|w| (text(&w["field"]), text(&w["message"]))).collect()
+}
+
 #[test]
 fn every_manifest_rule_is_enforced() {
     let cases: Vec<(&str, Edit)> = vec![
@@ -234,6 +249,40 @@ fn every_manifest_rule_is_enforced() {
             Box::new(|m| m["contributes"]["barModules"][0]["variants"]["pill"]["face"] = json!("ui/Gone.qml")),
         ),
         ("contributes.logo", Box::new(|m| m["contributes"]["logo"] = json!("logo.PNG"))),
+        ("programs", Box::new(|m| m["programs"] = json!("jq"))),
+        ("programs[1]", Box::new(|m| m["programs"] = json!(["jq", "/bin/sh"]))),
+        ("programs[1]", Box::new(|m| m["programs"] = json!(["jq", {"name": "jq"}]))),
+        ("programs[0]", Box::new(|m| m["programs"] = json!([{"optional": true}]))),
+        ("programs[0].optional", Box::new(|m| m["programs"] = json!([{"name": "jq", "optional": "yes"}]))),
+        ("contributes.settingsCards[0].file", contribute("settingsCards", json!([{"id": "a", "page": "bar"}]))),
+        ("contributes.settingsCards[0].page", contribute("settingsCards", json!([{"id": "a", "file": "Panel.qml"}]))),
+        ("contributes.additions", contribute("additions", json!({}))),
+        ("contributes.additions[0].id", addition(json!({"id": "A", "place": "system.section", "file": "Panel.qml"}))),
+        ("contributes.additions[0].place", addition(json!({"id": "a", "file": "Panel.qml"}))),
+        ("contributes.additions[0].file", addition(json!({"id": "a", "place": "system.section"}))),
+        ("contributes.additions[0].file", addition(json!({"id": "a", "place": "dock.item", "file": "Gone.qml"}))),
+        ("contributes.additions[0].action", addition(json!({"id": "a", "place": "system.header"}))),
+        (
+            "contributes.additions[0].action.window",
+            addition(json!({"id": "a", "place": "system.header", "action": {"window": "gone"}})),
+        ),
+        (
+            "contributes.additions[0].for",
+            addition(json!({"id": "a", "place": "volume.item", "action": {"ipc": "x"}, "for": ["image"]})),
+        ),
+        (
+            "contributes.additions[0].for",
+            addition(json!({"id": "a", "place": "volume.item", "action": {"ipc": "x"}, "for": []})),
+        ),
+        (
+            "contributes.additions[0].for",
+            addition(json!({"id": "a", "place": "volume.tab", "file": "Panel.qml", "for": ["app"]})),
+        ),
+        ("contributes.additions[0].bands", addition(json!({"id": "a", "place": "music.preset", "bands": [1, 2]}))),
+        (
+            "contributes.additions[0].bands",
+            addition(json!({"id": "a", "place": "music.preset", "bands": [0, 0, 0, 0, 0, 0, 0, 0, 0, 13]})),
+        ),
     ];
     for (field, edit) in cases {
         let env = Env::new();
@@ -264,6 +313,102 @@ fn unknown_keys_only_warn() {
     let (report, code) = env.validate(&dir, &[]);
     assert_eq!(code, 0);
     assert_eq!(report["warnings"], json!([{"field": "extra", "message": "unknown key"}]));
+}
+
+#[test]
+fn every_kind_of_addition_and_card_is_accepted() {
+    let env = Env::new();
+    let dir = mutated(&env, |m| {
+        m["serpantinum"] = json!(">=2.8.3");
+        m["programs"] = json!(["jq", {"name": "g++", "optional": true}]);
+        m["contributes"]["settingsCards"] = json!([{"id": "card", "page": "bar", "file": "Panel.qml"}]);
+        m["contributes"]["additions"] = json!([
+            {"id": "tab", "place": "volume.tab", "file": "Panel.qml"},
+            {"id": "edit", "place": "wallpaper.item", "action": {"ipc": "edit"}, "for": ["image", "video"]},
+            {"id": "open", "place": "system.header", "action": {"window": "panel"}},
+            {"id": "bass", "place": "music.preset", "bands": [12, 6.5, 0, 0, 0, 0, 0, 0, -3, -12]},
+        ]);
+    });
+    assert_eq!(warnings(&env, &dir), []);
+}
+
+#[test]
+fn places_and_pages_of_a_newer_shell_only_warn() {
+    let env = Env::new();
+    let dir = mutated(&env, |m| {
+        m["serpantinum"] = json!(">=2.8.3");
+        m["contributes"]["additions"] = json!([{"id": "a", "place": "lock.clock"}]);
+        m["contributes"]["settingsCards"] = json!([{"id": "a", "page": "fonts", "file": "Panel.qml"}]);
+    });
+    let fields: Vec<String> = warnings(&env, &dir).into_iter().map(|(field, _)| field).collect();
+    assert_eq!(fields, ["contributes.settingsCards[0].page", "contributes.additions[0].place"]);
+}
+
+#[test]
+fn programs_the_plugin_does_not_list_are_named() {
+    let env = Env::new();
+    let dir = mutated(&env, |m| m["permissions"] = json!(["exec", "teleport"]));
+    let code = "Item {\n    // plugin.exec([\"old\"])\n    function f() {\n        plugin.exec([\"jq\", \".\"], cb);\n        \
+                root.plugin.exec([\n            'curl']);\n        plugin.exec([\"/opt/x\"]);\n        plugin.exec(args);\n    }\n}\n";
+    fs::write(dir.join("ui/Run.qml"), code).unwrap();
+    let expected = "list the programs it runs (curl, jq), so users see them and whether they are installed";
+    let issue = |field: &str, message: &str| (field.to_owned(), message.to_owned());
+    assert_eq!(
+        warnings(&env, &dir),
+        [issue("permissions", "the shell does not know teleport"), issue("programs", expected)]
+    );
+
+    let mut manifest = read_manifest(&dir);
+    manifest["permissions"] = json!(["exec"]);
+    manifest["programs"] = json!([{"name": "jq"}]);
+    write_manifest(&dir, &manifest);
+    assert_eq!(warnings(&env, &dir), [issue("programs", "it also runs curl")]);
+
+    manifest["programs"] = json!(["jq", "curl"]);
+    write_manifest(&dir, &manifest);
+    assert_eq!(warnings(&env, &dir), []);
+}
+
+#[test]
+fn features_older_shells_do_not_have_ask_for_a_version() {
+    let env = Env::new();
+    let dir = mutated(&env, |m| {
+        m["serpantinum"] = json!(">=2.8.0");
+        m["contributes"]["settingsCards"] = json!([{"id": "card", "page": "bar", "file": "Panel.qml"}]);
+    });
+    let needs = |message: &str| [("serpantinum".to_owned(), message.to_owned())];
+    let cards = "should be \">=2.8.2\", because older shells do not have settingsCards";
+    assert_eq!(warnings(&env, &dir), needs(cards));
+
+    let code = "Item { visible: plugin.shell.locked; property var s: plugin.shellSettings }";
+    fs::write(dir.join("ui/Shell.qml"), code).unwrap();
+    let both = "should be \">=2.8.3\", because older shells do not have plugin.shell, settingsCards";
+    assert_eq!(warnings(&env, &dir), needs(both));
+
+    let mut manifest = read_manifest(&dir);
+    manifest["serpantinum"] = json!(">=2.8.3");
+    write_manifest(&dir, &manifest);
+    assert_eq!(warnings(&env, &dir), []);
+}
+
+#[test]
+fn missing_translations_are_named() {
+    let env = Env::new();
+    let dir = mutated(&env, |m| m["description"] = json!("@plugin.about"));
+    let code = "Item { property string a: plugin.t(\"bar.name\"); property string b: plugin.t('gone', \"Gone\"); \
+                property string c: plugin.t(\"error.\" + kind) }";
+    fs::write(dir.join("ui/Text.qml"), code).unwrap();
+    let english = json!({"plugin.name": "Sample", "bar": {"name": "Clock"}, "widget": {"ring": "Ring"}});
+    fs::write(dir.join("i18n/en.json"), english.to_string()).unwrap();
+    fs::write(dir.join("i18n/de.json"), json!({"plugin": {"name": "Beispiel"}, "bar.name": "Uhr"}).to_string())
+        .unwrap();
+    fs::write(dir.join("i18n/fr.json"), "{").unwrap();
+    let expected = [
+        "en.json has no gone, plugin.about",
+        "fr.json is not valid JSON",
+        "texts of en.json are missing in de.json (1)",
+    ];
+    assert_eq!(warnings(&env, &dir), expected.map(|message| ("i18n".to_owned(), message.to_owned())));
 }
 
 #[test]

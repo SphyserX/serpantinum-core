@@ -2,6 +2,7 @@
 //! manifests, places them in the plugins directory and keeps a lock file of what came from where.
 //! It needs no daemon.
 
+mod advice;
 mod git;
 mod lock;
 mod manifest;

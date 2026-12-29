@@ -11,7 +11,7 @@ use super::lock::{self, Entry, Guard, Lock};
 use super::manifest::{self, Validation, valid_id};
 use super::registry::{self, Listing, Registry, revocation};
 use super::source::{Source, is_commit, normalized};
-use super::{Command, Context, Reply, git};
+use super::{Command, Context, Reply, advice, git};
 
 pub fn run(command: &Command, cx: &Context) -> Result<Reply, String> {
     match command {
@@ -20,6 +20,7 @@ pub fn run(command: &Command, cx: &Context) -> Result<Reply, String> {
             let mut validation = manifest::validate(dir, cx.version.as_ref());
             validation.warn_reserved();
             validation.warn_preview(dir);
+            advice::advise(&mut validation, dir);
             Ok(Reply { json: validation.to_json(true), ok: validation.ok() })
         }
         Command::Inspect(target) => inspect(cx, target),

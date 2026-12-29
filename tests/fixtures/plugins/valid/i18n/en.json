@@ -1,1 +1,1 @@
-{"plugin": {"name": "Sample"}, "bar": {"name": "Clock"}}
+{"plugin": {"name": "Sample"}, "bar": {"name": "Clock"}, "widget": {"ring": "Ring"}}

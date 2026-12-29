@@ -127,8 +127,10 @@ checks its `serpantinum-plugin.json` and the files it points to, and moves it to
 `<plugins-dir>/<id>`. `inspect` does the fetch and the checks without installing, `update` moves to
 the reviewed commit or, for a named unchecked plugin, follows the branch or tag it was installed
 from, `link` points the plugins directory at a folder being developed, and `validate` checks a
-folder. What came from where is recorded in the lock file. Every command prints one JSON object, and
-the directories default to `$XDG_DATA_HOME/serpantinum/plugins`,
+folder. `validate` also reads the plugin's code to warn about programs it does not list, missing
+translations and features the oldest shell it allows does not have. What came from where is recorded
+in the lock file. Every command prints one JSON object, and the directories default to
+`$XDG_DATA_HOME/serpantinum/plugins`,
 `$XDG_STATE_HOME/serpantinum/plugins.lock.json` and the like. URLs other than GitHub's need
 `--allow-any-host`. A plugin fetched from a repository must have a preview image at its root
 (`preview.png`, `.jpg`, `.jpeg` or `.webp`, at most 5 MiB); `validate` and `link` only warn without

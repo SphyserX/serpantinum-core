@@ -29,10 +29,67 @@ const KNOWN_KEYS: &[&str] = &[
     "tags",
     "serpantinum",
     "permissions",
+    "programs",
     "contributes",
 ];
-const CONTRIBUTIONS: &[&str] =
-    &["barModules", "widgets", "windows", "popups", "launcher", "quickActions", "settingsTabs", "menuItems"];
+const CONTRIBUTIONS: &[&str] = &[
+    "barModules",
+    "widgets",
+    "windows",
+    "popups",
+    "launcher",
+    "quickActions",
+    "settingsTabs",
+    "settingsCards",
+    "menuItems",
+    "additions",
+];
+/// The pages of the settings a card can be on
+const SETTINGS_PAGES: &[&str] = &[
+    "general",
+    "weather",
+    "display",
+    "lockscreen",
+    "appearance",
+    "wallpapers",
+    "bar",
+    "dock",
+    "launcher",
+    "osd",
+    "notifications",
+    "idle",
+    "presets",
+    "widgets",
+    "app-themes",
+    "bar-modules",
+    "screenshot",
+    "notification-styles",
+    "wellbeing",
+    "about",
+];
+/// The places in the shell's windows an addition can be in, and what it is there
+const PLACES: &[(&str, Part)] = &[
+    ("system.section", Part::File),
+    ("system.toggle", Part::File),
+    ("system.slider", Part::File),
+    ("system.header", Part::Button(&[])),
+    ("network.tab", Part::File),
+    ("network.info", Part::File),
+    ("volume.tab", Part::File),
+    ("volume.header", Part::Button(&["output", "input", "app"])),
+    ("volume.item", Part::Button(&["output", "input", "app"])),
+    ("music.tab", Part::File),
+    ("music.preset", Part::Bands),
+    ("music.lyrics", Part::File),
+    ("wallpaper.source", Part::File),
+    ("wallpaper.filter", Part::File),
+    ("wallpaper.item", Part::Button(&["image", "video"])),
+    ("desktop.menu", Part::Button(&[])),
+    ("dock.menu", Part::Button(&["app", "window"])),
+    ("dock.item", Part::File),
+    ("screenshot.tool", Part::Button(&[])),
+    ("screenshot.qr", Part::Button(&[])),
+];
 const RESERVED_PREFIX: &str = "serpantinum.";
 const RESERVED_OWNER: &str = "ilyamiro";
 /// Names a widget setting cannot use: the shell keeps them for itself, or a face already has them as
@@ -134,6 +191,13 @@ const RESERVED_SETTINGS: &[&str] = &[
 ];
 const FILE_EXTENSIONS: &[&str] = &[".qml", ".js", ".svg", ".png", ".jpg", ".jpeg", ".webp"];
 
+/// What an addition is: a QML file, a button limited to some items, or an equalizer preset
+enum Part {
+    File,
+    Button(&'static [&'static str]),
+    Bands,
+}
+
 /// One thing wrong with a plugin, or worth a second look
 pub struct Issue {
     pub field: String,
@@ -141,7 +205,7 @@ pub struct Issue {
 }
 
 impl Issue {
-    fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
         Issue { field: field.into(), message: message.into() }
     }
 
@@ -302,6 +366,9 @@ fn check_fields(map: &Map<String, Json>, root: &Path, host: Option<&Version>, re
             Some(_) => errors.push(Issue::new(key, "must be an array of strings")),
         }
     }
+    if let Some(programs) = map.get("programs") {
+        check_programs(programs, errors);
+    }
     if map.get("contributes").is_some_and(|v| !v.is_object()) {
         errors.push(Issue::new("contributes", "must be an object"));
     }
@@ -329,13 +396,43 @@ fn check_fields(map: &Map<String, Json>, root: &Path, host: Option<&Version>, re
     }
     if let Some(contributes) = map.get("contributes") {
         check_contributed_files(root, "contributes", contributes, errors);
-        check_contributions(contributes, errors);
+        check_contributions(contributes, errors, &mut result.warnings);
     }
+}
+
+/// The names of the programs a plugin runs, each alone or in an object that can say it is optional
+fn check_programs(programs: &Json, errors: &mut Vec<Issue>) {
+    let Json::Array(items) = programs else {
+        errors.push(Issue::new("programs", "must be an array"));
+        return;
+    };
+    let mut seen = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        match program_name(item) {
+            Some(name) if !seen.contains(&name) => seen.push(name),
+            Some(_) => errors.push(Issue::new(format!("programs[{index}]"), "is used twice")),
+            None => {
+                let message = "must be the name of a program without its path, or an object with that name";
+                errors.push(Issue::new(format!("programs[{index}]"), message));
+            }
+        }
+        if item.get("optional").is_some_and(|v| !v.is_boolean()) {
+            errors.push(Issue::new(format!("programs[{index}].optional"), "must be true or false"));
+        }
+    }
+}
+
+/// The program an entry of `programs` names, when it is one the shell accepts
+pub fn program_name(item: &Json) -> Option<&str> {
+    let name = if item.is_object() { item.get("name")? } else { item }.as_str()?;
+    let rest = |b: u8| b.is_ascii_alphanumeric() || b"._+-".contains(&b);
+    let start = name.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    (start && name.bytes().all(|b| rest(b) || b == b'_')).then_some(name)
 }
 
 /// Checks the known contributions for everything the shell would silently skip. Unknown ones are
 /// left to the shell
-fn check_contributions(contributes: &Json, errors: &mut Vec<Issue>) {
+fn check_contributions(contributes: &Json, errors: &mut Vec<Issue>, warnings: &mut Vec<Issue>) {
     for kind in CONTRIBUTIONS {
         let items = match contributes.get(kind) {
             None => continue,
@@ -364,6 +461,18 @@ fn check_contributions(contributes: &Json, errors: &mut Vec<Issue>) {
                     }
                 }
                 "menuItems" => check_action(&field, item, contributes, errors),
+                "additions" => check_addition(&field, item, contributes, errors, warnings),
+                "settingsCards" => {
+                    check_qml(&field, item, "file", true, errors);
+                    match item.get("page").and_then(Json::as_str) {
+                        Some(page) if SETTINGS_PAGES.contains(&page) => {}
+                        Some(page) => {
+                            let message = format!("no settings page is known as {page}, so the card may not show");
+                            warnings.push(Issue::new(format!("{field}.page"), message));
+                        }
+                        None => errors.push(Issue::new(format!("{field}.page"), "must name a settings page")),
+                    }
+                }
                 _ => check_qml(&field, item, "file", true, errors),
             }
         }
@@ -373,6 +482,41 @@ fn check_contributions(contributes: &Json, errors: &mut Vec<Issue>) {
         Some(Json::String(path)) if path.ends_with(".qml") => {}
         Some(settings @ Json::Array(_)) => check_settings("contributes.settings", settings, errors),
         Some(_) => errors.push(Issue::new("contributes.settings", "must be a .qml file or an array")),
+    }
+}
+
+/// An addition needs what its place takes: a file, an action or ten bands. A place that is not known
+/// may be one of a newer shell
+fn check_addition(field: &str, item: &Json, contributes: &Json, errors: &mut Vec<Issue>, warnings: &mut Vec<Issue>) {
+    let Some(place) = item.get("place").and_then(Json::as_str) else {
+        errors.push(Issue::new(format!("{field}.place"), "must name a place"));
+        return;
+    };
+    let Some((_, part)) = PLACES.iter().find(|(name, _)| *name == place) else {
+        let message = format!("no place is known as {place}, so it may not show");
+        warnings.push(Issue::new(format!("{field}.place"), message));
+        return;
+    };
+    let mut targets: &[&str] = &[];
+    match part {
+        Part::File => check_qml(field, item, "file", true, errors),
+        Part::Button(items) => {
+            targets = items;
+            check_action(field, item, contributes, errors);
+        }
+        Part::Bands => {
+            let fits = |band: &Json| band.as_f64().is_some_and(|b| b.abs() <= 12.0);
+            if !item.get("bands").and_then(Json::as_array).is_some_and(|b| b.len() == 10 && b.iter().all(fits)) {
+                errors.push(Issue::new(format!("{field}.bands"), "must be ten numbers from -12 to 12"));
+            }
+        }
+    }
+    let Some(chosen) = item.get("for") else { return };
+    let known = |t: &Json| t.as_str().is_some_and(|t| targets.contains(&t));
+    if targets.is_empty() {
+        errors.push(Issue::new(format!("{field}.for"), format!("does not work in {place}")));
+    } else if !chosen.as_array().is_some_and(|c| !c.is_empty() && c.iter().all(known)) {
+        errors.push(Issue::new(format!("{field}.for"), format!("must be an array of {}", targets.join(", "))));
     }
 }
 
