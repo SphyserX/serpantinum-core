@@ -380,9 +380,11 @@ fn features_older_shells_do_not_have_ask_for_a_version() {
     let cards = "should be \">=2.8.2\", because older shells do not have settingsCards";
     assert_eq!(warnings(&env, &dir), needs(cards));
 
-    let code = "Item { visible: plugin.shell.locked; property var s: plugin.shellSettings }";
+    let code = "Item { visible: plugin.shell.locked; property var s: plugin.shellSettings; \
+                property string u: plugin.system.username; property string h: plugin.system.hostname }";
     fs::write(dir.join("ui/Shell.qml"), code).unwrap();
-    let both = "should be \">=2.8.3\", because older shells do not have plugin.shell, settingsCards";
+    let both =
+        "should be \">=2.8.3\", because older shells do not have plugin.shell, plugin.system.username, settingsCards";
     assert_eq!(warnings(&env, &dir), needs(both));
 
     let mut manifest = read_manifest(&dir);

@@ -36,7 +36,9 @@ static NEWER_CONTRIBUTIONS: &[(&str, Version)] = &[
     ("settingsCards", Version::new(2, 8, 2)),
     ("additions", Version::new(2, 8, 3)),
 ];
-static NEWER_MEMBERS: Version = Version::new(2, 8, 3);
+static NEWER_MEMBERS_SINCE: Version = Version::new(2, 8, 3);
+const NEWER_MEMBERS: &str =
+    r"\bplugin\.(run|shell|brightness|osd|audio\.apps|system\.(?:username|avatar)|weather\.(?:loading|refresh))\b";
 const MAX_CODE_BYTES: u64 = 1024 * 1024;
 const SHOWN: usize = 5;
 
@@ -139,11 +141,11 @@ fn check_version(manifest: &Map<String, Json>, code: &str, warnings: &mut Vec<Is
             needed = needed.max(Some(since));
         }
     }
-    if too_old(&NEWER_MEMBERS) {
-        let members = captures(r"\bplugin\.(run|shell|brightness|osd)\b", code);
+    if too_old(&NEWER_MEMBERS_SINCE) {
+        let members = captures(NEWER_MEMBERS, code);
         if !members.is_empty() {
             features.extend(members.iter().map(|member| format!("plugin.{member}")));
-            needed = Some(&NEWER_MEMBERS);
+            needed = Some(&NEWER_MEMBERS_SINCE);
         }
     }
     if let Some(version) = needed {
