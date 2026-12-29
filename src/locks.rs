@@ -273,6 +273,8 @@ mod tests {
         assert_eq!(read_keyboard(&reader, &mut locks), Some(()));
         assert_eq!(locks, Locks { caps: true, num: true });
         drop(writer);
+        // A program another test starts holds a copy of the writer until it runs
+        wait_readable(&[reader.as_raw_fd()]);
         assert_eq!(read_keyboard(&reader, &mut locks), None);
     }
 
