@@ -1,3 +1,8 @@
+### 0.13.5
+
+- test(brightness): let another process write the fake ddcutil, so it can always be run
+- chore: Nix package installs the v0.13.4 release binary
+
 ### 0.13.4
 
 - test(locks): wait for the keyboard pipe to close, which a program started by another test can delay
