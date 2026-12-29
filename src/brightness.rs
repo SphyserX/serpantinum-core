@@ -437,7 +437,10 @@ case "$*" in
 esac
 "#;
         let program = dir.join("ddcutil");
-        std::fs::write(&program, script).unwrap();
+        // Written by another process: a program another test starts would hold a copy of our open file until
+        // it runs, and a file open for writing cannot be run
+        std::fs::write(dir.join("script"), script).unwrap();
+        assert!(Command::new("cp").arg(dir.join("script")).arg(&program).status().unwrap().success());
         std::fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         connect(dir, displays, answering);
         Ddc { program, ..Ddc::new(dir) }
